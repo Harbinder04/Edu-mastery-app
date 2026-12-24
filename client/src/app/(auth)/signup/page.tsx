@@ -1,120 +1,66 @@
 "use client";
-import { useState, FormEvent } from 'react';
-import { signIn, SignInResponse } from 'next-auth/react';
-import Link from 'next/link';
-import { FaGoogle } from "react-icons/fa";
-import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
 
-interface FormData {
-  name: string;
-  email: string;
-  password: string;
-}
+import { useState, type FormEvent } from "react";
+import { signIn } from "next-auth/react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
+import { FaGoogle } from "react-icons/fa";
+import AuthFrame from "@/components/auth-frame";
 
 export default function Signup() {
-  const [formData, setFormData] = useState<FormData>({ name: '', email: '', password: '' });
+  const [formData, setFormData] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const router = useRouter();
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setError(null); // Reset error state
-
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setSubmitting(true);
     try {
-      const response = await fetch('http://localhost:3000/api/auth/signup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const response = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
 
       if (response.ok) {
-          router.push('/dashboard');
-        } 
-       else { 
+        router.push("/dashboard");
+      } else {
         const data = await response.json();
-        setError(data.message);
+        setError(data.message ?? "We couldn’t create your account. Please try again.");
       }
-    } catch (err) {
-      setError('An unexpected error occurred. Please try again.');
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-  };
+  }
 
-
-  const handleGoogleSignIn = async () => {
-    try {
-      const result = await signIn('google', { 
-        redirect: false,  // Prevent automatic redirect
-        callbackUrl: '/dashboard' 
-      });
-  
-      if (result?.error) {
-        setError('Authentication failed. Please try again.');
-        toast.error('Authentication failed. Please try again.');
-        router.push('/signup');
-        return;
-      }
-      toast.message('Successfully signed in with Google!', { duration: 5000 });
-      // Manual redirect if needed
-      router.push('/dashboard');
-    } catch (error) {
-      setError('An unexpected error occurred.');
-    }
-  };
   return (
-    <div className="flex justify-center items-center min-h-screen bg-primary">
-      <div className="w-full max-w-md p-8 space-y-8 bg-white rounded-lg shadow-md">
-        <form onSubmit={handleSubmit} className='flex flex-col justify-center items-centers'>
-        <div className="flex flex-col text-center">
-          <h2 className="text-3xl font-semibold tracking-tighter md:text-4xl">
-            Welcome to{' '}
-            <span className="bg-red-700 bg-clip-text pr-1 font-black tracking-tighter text-transparent">
-              EduMastry
-            </span>
-          </h2>
-          <p className="text-lg font-medium tracking-tighter text-primary/75 md:text-xl">
-            Sign Up to access paid content!
-          </p>
-        </div>
-          {/* Form fields for name, email, password */}
-          <label htmlFor='name'>Name</label>
-          <input
-            type="text"
-            placeholder="Name"
-            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            className='p-2 my-3 border border-gray-900 overflow-hidden w-full rounded-lg'
-          />
-          <label htmlFor="email">Email</label>
-          <input
-            type="email"
-            placeholder="Email"
-            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-            className='p-2 my-3 border border-gray-900 overflow-hidden w-full rounded-lg'
-          />
-          <label htmlFor="password">Password</label>
-          <input
-            type="password"
-            placeholder="Password"
-            onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-            className='p-2 my-3 border border-gray-900 overflow-hidden w-full rounded-lg'
-          />
-
-          <button type="submit" className='bg-gray-900 text-white rounded-xl hover:bg-gray-700 w-fit p-3 mx-auto'>Sign Up</button>
-
-            <button type="button" onClick={handleGoogleSignIn} 
-          className='flex items-center justify-center bg-red-500 text-white rounded-xl hover:bg-red-400 w-fit p-3 mx-auto mt-4'>
-            <FaGoogle className="mr-2" />
-            Continue with Google
-            </button>
-        </form>
-        {error && <div className="text-red-500 text-center mt-4">{error}</div>}
-        <div className="text-center mt-4">
-          <p>
-            Already a member?{' '}
-            <Link href="/signin" className="text-blue-500 hover:text-blue-400">Sign In</Link>
-          </p>
-        </div>
-      </div>
-    </div>
+    <AuthFrame title="Make a start." description="Create an account to start learning with EduMastery.">
+      <form className="grid gap-4" onSubmit={handleSubmit}>
+        <label className="field" htmlFor="name">
+          Name
+          <input className="input" id="name" name="name" autoComplete="name" placeholder="Your name" value={formData.name} onChange={event => setFormData({ ...formData, name: event.target.value })} required />
+        </label>
+        <label className="field" htmlFor="email">
+          Email
+          <input className="input" type="email" id="email" name="email" autoComplete="email" placeholder="you@example.com" value={formData.email} onChange={event => setFormData({ ...formData, email: event.target.value })} required />
+        </label>
+        <label className="field" htmlFor="password">
+          Password
+          <input className="input" type="password" id="password" name="password" autoComplete="new-password" placeholder="Choose a password" value={formData.password} onChange={event => setFormData({ ...formData, password: event.target.value })} required />
+        </label>
+        {error && <p className="inline-alert" role="alert">{error}</p>}
+        <button className="button button-brand mt-1 w-full" type="submit" disabled={submitting}>
+          {submitting ? "Creating account…" : "Create account"} <ArrowRight size={17} aria-hidden="true" />
+        </button>
+      </form>
+      <div className="my-5 flex items-center gap-3 text-xs font-semibold text-muted before:flex-1 before:border-t before:border-line after:flex-1 after:border-t after:border-line">or</div>
+      <button type="button" className="button button-outline w-full" onClick={() => signIn("google", { callbackUrl: "/dashboard" })}><FaGoogle aria-hidden="true" /> Continue with Google</button>
+      <p className="mt-6 text-center text-sm text-muted">Already have an account? <Link href="/signin" className="text-link">Sign in</Link></p>
+    </AuthFrame>
   );
 }

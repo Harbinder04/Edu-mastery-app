@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from 'sonner';
 import { Providers } from "@/components/Provider";
+import Nav from "@/components/nav";
 
 export const metadata: Metadata = {
   title: "EduMastery",
@@ -15,12 +16,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`bg-primary`}>
-          <Providers>
+      <body>
+        <Providers>
+          <Nav />
           {children}
-          </Providers>
-          <Toaster />
-        
+        </Providers>
+        <Toaster richColors />
       </body>
     </html>
   );

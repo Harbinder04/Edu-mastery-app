@@ -1,6 +1,8 @@
 "use client";
 import React, { useState, ChangeEvent, useEffect} from "react";
 import axios from "axios";
+import Link from "next/link";
+import { ArrowLeft, CloudUpload, Film } from "lucide-react";
 import { useSession } from 'next-auth/react';
 import { toast } from "sonner";
 import { useRouter } from 'next/navigation';
@@ -15,6 +17,7 @@ const UploadForm: React.FC = () => {
   const [title, setTitle] = useState<string>("");
   const [description, setDescription] = useState<string>("");
   const [author, setAuthor] = useState<string>("");
+  const [uploading, setUploading] = useState(false);
   const session = useSession(); // This is the user object from the session
   const router = useRouter();
   useEffect(() => {
@@ -32,8 +35,9 @@ const UploadForm: React.FC = () => {
   };
 
   const handleUpload = async (): Promise<void> => {
+    if (uploading) return;
     if (!title || !author) {
-      alert("Title and Author are required fields.");
+      toast.error("Enter a lesson title and author name.");
       return;
     }
 
@@ -43,8 +47,9 @@ const UploadForm: React.FC = () => {
       return;
     }
 
+    setUploading(true);
+    const toastUploading = toast.loading("Uploading lesson…", { position: "top-right" });
     try {
-      const toastUploading = toast.loading("Uploading file...", {position: "top-right"});
       ////////////////////////////////////////////////////
       const formData = new FormData();
       formData.append("filename", selectedFile.name);
@@ -111,73 +116,53 @@ const UploadForm: React.FC = () => {
           user_id: userId,
         }
       );
-      toast.dismiss(toastUploading);
-      if(completeRes.status === 200){
-        toast.success("File uploaded successfully",{position: "top-right", duration: 5000});
+      if (completeRes.status === 200) {
+        toast.success("Lesson uploaded", { position: "top-right", duration: 5000 });
       }
     } catch (error) {
       console.error("Error uploading file:", error);
+      toast.error("The lesson couldn’t be uploaded. Please try again.");
+    } finally {
+      toast.dismiss(toastUploading);
+      setUploading(false);
     }
   };
 
   return (
-    <div className="container mx-auto max-w-lg p-10">
-      <form encType="multipart/form-data">
-        <div className="mb-4">
-          <input
-            type="text"
-            name="title"
-            placeholder="Title"
-            value={title}
-            onChange={(e: ChangeEvent<HTMLInputElement>) =>
-              setTitle(e.target.value)
-            }
-            required
-            className="px-3 py-2 w-full border rounded-md text-black focus:border-blue-500"
-          />
+    <main className="site-shell py-8 sm:py-12" aria-labelledby="upload-title">
+      <div className="mx-auto max-w-4xl">
+        <Link href="/dashboard" className="text-link mb-6"><ArrowLeft size={16} aria-hidden="true" /> All courses</Link>
+        <p className="eyebrow mb-3 text-brand">CREATOR STUDIO</p>
+        <h1 id="upload-title" className="section-title">Publish a lesson.</h1>
+        <p className="mt-3 mb-7 max-w-md text-sm leading-6 text-muted sm:text-base">Add a video and the details learners will see in the library.</p>
+        <div className="grid items-start gap-5 md:grid-cols-[1.6fr_1fr]">
+          <form encType="multipart/form-data" className="surface grid gap-5 p-5 sm:p-7" onSubmit={event => { event.preventDefault(); void handleUpload(); }} aria-busy={uploading}>
+            <label className="field" htmlFor="title">
+              Lesson title
+              <input className="input" id="title" name="title" placeholder="e.g. Building your first API" value={title} onChange={event => setTitle(event.target.value)} required />
+            </label>
+            <label className="field" htmlFor="author">
+              Author name
+              <input className="input" id="author" name="author" placeholder="Name shown on the lesson" value={author} onChange={event => setAuthor(event.target.value)} required />
+            </label>
+            <label className="field" htmlFor="description">
+              <span>Description <span className="font-normal text-muted">(optional)</span></span>
+              <textarea className="input min-h-24 resize-y" id="description" name="description" placeholder="What will learners be able to do after watching?" value={description} onChange={event => setDescription(event.target.value)} />
+            </label>
+            <div className="grid gap-3 rounded-xl border border-dashed border-brand/35 bg-blush/40 p-4">
+              <label className="flex items-center gap-3 text-sm font-bold" htmlFor="file"><span className="icon-tile"><Film size={20} aria-hidden="true" /></span> Lesson video</label>
+              <input className="input text-sm file:mr-3 file:rounded-md file:bg-blush file:px-2.5 file:py-1 file:font-semibold file:text-brand" id="file" name="file" type="file" onChange={handleFileChange} required />
+            </div>
+            <button type="submit" className="button button-brand" disabled={uploading}><CloudUpload size={18} aria-hidden="true" /> {uploading ? "Uploading…" : "Upload lesson"}</button>
+          </form>
+          <aside className="rounded-2xl bg-blush p-5 sm:p-6">
+            <p className="eyebrow mb-3 text-brand">BEFORE YOU PUBLISH</p>
+            <h2 className="mb-2 text-lg font-bold">Tell learners what they’ll build.</h2>
+            <p className="text-sm leading-6 text-muted">A specific title and a short description make it easier for people to find the right lesson.</p>
+          </aside>
         </div>
-        <div className="mb-4">
-          <input
-            type="text"
-            name="description"
-            placeholder="Description"
-            value={description}
-            onChange={(e: ChangeEvent<HTMLInputElement>) =>
-              setDescription(e.target.value)
-            }
-            className="px-3 py-2 w-full border rounded-md text-black focus:outline-none focus:border-blue-500"
-          />
-        </div>
-        <div className="mb-4">
-          <input
-            type="text"
-            name="author"
-            placeholder="Author"
-            value={author}
-            onChange={(e: ChangeEvent<HTMLInputElement>) =>
-              setAuthor(e.target.value)
-            }
-            required
-            className="px-3 py-2 w-full border rounded-md text-black font-black focus:outline-none focus:border-blue-500"
-          />
-        </div>
-        <div className="mb-4">
-          <input
-            type="file"
-            name="file"
-            onChange={handleFileChange}
-            className="px-3 py-2 w-full border rounded-md focus:outline-none focus:border-blue-500"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={handleUpload}
-          className="text-white bg-gradient-to-br from-purple-600 to-blue-500 hover:bg-gradient-to-bl focus:ring-4 focus:outline-none focus:ring-blue-300 dark:focus:ring-blue-800 font-medium rounded-lg text-sm px-5 py-2.5 text-center"
-        >
-          Upload
-        </button>
-      </form>
-    </div>
+      </div>
+    </main>
   );
 };
 

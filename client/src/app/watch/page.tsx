@@ -1,80 +1,86 @@
 "use client";
-import { useEffect, useState } from "react";
+
+import { Suspense, useEffect, useState } from "react";
 import axios from "axios";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import Player from 'next-video/player';
-import Nav from "@/components/nav";
+import Player from "next-video/player";
+import { ArrowLeft, Film } from "lucide-react";
 
-function Page() {
-  const searchParams = useSearchParams();
-  const key = searchParams.get("key");
-  const [videoData, setVideoData] = useState({
-    course_title: "",
-    course_description: "",
-    created_at: "",
-    course_author: "",
-    course_url: ""
-  });
-  const [videoUrl, setVideoUrl] = useState("");
-  const [loading, setLoading] = useState(true);
+interface Lesson {
+  signedUrl: string;
+  courseData: {
+    course_title: string;
+    course_description: string;
+    course_author: string;
+    created_at: string;
+  };
+}
 
-  useEffect(() => {
-    const fetchVideo = async () => {
-      try {
-        const res = await axios.get(`http://localhost:8082/watch?key=${key}`);
-        if (res.headers['content-type']?.includes('application/json')) {
-          const courseData = res.data.courseData;
-          console.log(courseData);
-          // console.log(res.data.signedUrl);
-          setVideoUrl(res.data.signedUrl);
-          setVideoData({
-            course_title: courseData.course_title,
-            course_description: courseData.course_description,
-            created_at: courseData.created_at,
-            course_author: courseData.course_author,
-            course_url: courseData.course_url
-          });
-        } else {
-          console.error("Unexpected response format:", res.data);
-        }
-        setLoading(false);
-      } catch (error) {
-        console.log("Error in fetching video: ", error);
-        setLoading(false);
-      }
-    };
+type LessonResult = { key: string; lesson: Lesson | null };
 
-    if (key) {
-      fetchVideo();
-    }
-  }, [key]);
-
+function LessonStatus({ title, description, loading = false }: { title: string; description: string; loading?: boolean }) {
   return (
-    <div>
-      {loading ? (
-        <div className="container mx-auto flex justify-center items-center h-screen">
-          Loading...
-        </div>
-      ) : (
-        <div>
-          <Nav />
-        <div className="container mx-auto mb-10 p-5">
-        <p className="text-white my-3 font-semibold tracking-wide"> Video created by {videoData.course_author} & 
-            <span> Created at: {new Date(videoData.created_at).toLocaleDateString()}</span>
-            </p>
-          <Player src={videoUrl} />
-          <div className="mt-4 mx-3">
-            <h1 className="text-white text-3xl font-bold tracking-wide">{videoData.course_title}</h1>
-            <p className="text-white mt-2 tracking-wide">{videoData.course_description}
-
-            </p>
-            {/* <p className="text-white mt-2">Created at: {new Date(videoData.created_at).toLocaleDateString()}</p> */}
-          </div>
-        </div>
-        </div>
-      )}
-    </div>
+    <main className="site-shell py-9 sm:py-12">
+      <Link href="/dashboard" className="text-link mb-5"><ArrowLeft size={16} aria-hidden="true" /> All courses</Link>
+      <div className="surface grid justify-items-center gap-3 px-5 py-14 text-center" role="status">
+        <span className={`icon-tile ${loading ? "motion-safe:animate-pulse" : ""}`}><Film size={23} aria-hidden="true" /></span>
+        <h1 className="text-xl font-bold">{title}</h1>
+        <p className="text-sm text-muted">{description}</p>
+      </div>
+    </main>
   );
 }
 
-export default Page;
+function LoadingVideo() {
+  return <LessonStatus title="Loading lesson…" description="Getting the video ready." loading />;
+}
+
+function WatchVideo() {
+  const key = useSearchParams().get("key");
+  const [result, setResult] = useState<LessonResult | null>(null);
+
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const courseKey = key;
+    async function loadVideo() {
+      try {
+        const { data } = await axios.get<Lesson>("http://localhost:8082/watch", { params: { key: courseKey }, signal: controller.signal });
+        if (!data?.signedUrl || !data.courseData) throw new Error("Unexpected video response");
+        if (!controller.signal.aborted) setResult({ key: courseKey, lesson: data });
+      } catch {
+        if (!controller.signal.aborted) setResult({ key: courseKey, lesson: null });
+      }
+    }
+    void loadVideo();
+    return () => controller.abort();
+  }, [key]);
+
+  if (!key) return <LessonStatus title="Pick a lesson to watch." description="Open a course from the library to start watching." />;
+  if (!result || result.key !== key) return <LoadingVideo />;
+  if (!result.lesson) return <LessonStatus title="This video is unavailable." description="Try refreshing the page or choose another lesson from the library." />;
+
+  const { signedUrl, courseData } = result.lesson;
+  const date = new Date(courseData.created_at);
+
+  return (
+    <main className="site-shell py-9 sm:py-12">
+      <div className="mx-auto max-w-5xl">
+        <Link href="/dashboard" className="text-link mb-6"><ArrowLeft size={16} aria-hidden="true" /> All courses</Link>
+        <p className="eyebrow mb-3 text-brand">VIDEO LESSON</p>
+        <h1 className="section-title mb-3 [overflow-wrap:anywhere]">{courseData.course_title}</h1>
+        <p className="mb-6 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <span className="font-semibold">By {courseData.course_author}</span>
+          {!Number.isNaN(date.getTime()) && <time className="border-l border-line pl-2" dateTime={courseData.created_at}>{date.toLocaleDateString(undefined, { dateStyle: "medium" })}</time>}
+        </p>
+        <div className="aspect-video overflow-hidden rounded-2xl bg-ink"><Player key={signedUrl} src={signedUrl} style={{ width: "100%", aspectRatio: "16 / 9" }} /></div>
+        {courseData.course_description && <section className="surface mt-5 p-5 sm:p-7"><h2 className="mb-2 text-lg font-bold">About this lesson</h2><p className="leading-7 whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{courseData.course_description}</p></section>}
+      </div>
+    </main>
+  );
+}
+
+export default function Page() {
+  return <Suspense fallback={<LoadingVideo />}><WatchVideo /></Suspense>;
+}

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import axios from "axios";
 
-function uploadFrom() {
+function UploadFrom() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -67,9 +67,9 @@ function uploadFrom() {
             type="file"
             onChange={handleFileChange}
           />
-          <button type="submit" className='text-white bg-gradient-to-br from-purple-600 to-blue-500 rounded-lg text-center m-2 p-2 ring-2 ring-blue-500'>Upload</button>
+          <button type="submit" className='text-white bg-linear-to-br/srgb from-purple-600 to-blue-500 rounded-lg text-center m-2 p-2 ring-2 ring-blue-500'>Upload</button>
         </form>
   </>;
 }
 
-export default uploadFrom;
+export default UploadFrom;
