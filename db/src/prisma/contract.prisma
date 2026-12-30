@@ -1,0 +1,30 @@
+// use prisma-8
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+model User {
+  user_id   String     @id @onCreate(uuid())
+  name      String?
+  email     String   @unique
+  password  String?
+  image     String?
+  googleId  String?  @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @onCreate(now()) @onUpdate(now())
+  courses Courses[]
+}
+
+model Courses{
+course_id String @id @onCreate(uuid())
+course_title String
+course_description String
+course_img String? 
+course_url String
+course_author String
+created_at DateTime @default(now())
+user User @relation(fields: [userId], references: [user_id])
+userId String  
+}
