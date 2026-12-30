@@ -40,8 +40,6 @@
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
-    "../db/**/*.ts",
-    "copy_prisma_engines.js",
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [

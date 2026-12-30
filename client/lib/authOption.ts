@@ -1,7 +1,7 @@
 import { NextAuthOptions, SessionStrategy } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
-import prisma from "@db/src/db.ts";
+import { db } from "@db/src/prisma/db.ts";
 import bcrypt from "bcryptjs";
 
 interface User {
@@ -31,14 +31,10 @@ export const authOptions: NextAuthOptions = {
         if (!credentials?.email || !credentials?.password) {
           throw new Error("Fill required fields properly");
         }
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email },
-          select:{
-            user_id: true,
-            password: true,
-            name: true
-          }
-        });
+        const user = await db.orm.public.User
+          .where({ email: credentials.email })
+          .select('user_id', 'password', 'name')
+          .first();
         if (!user || !user.password) {
           throw new Error("User not found");
         }
@@ -56,17 +52,17 @@ export const authOptions: NextAuthOptions = {
   callbacks: {
     async signIn({ account, profile, user}) {
       if (account?.provider === "google") {
-        const existingUser = await prisma.user.findUnique({
-          where: { email: profile?.email }
-        });
+        const email = profile?.email;
+        if (!email) return false;
+
+        const users = db.orm.public.User.select('user_id');
+        const existingUser = await users.where({ email }).first();
         if (!existingUser) {
-          const dbuser = await prisma.user.create({
-            data: {
-              email: profile?.email as string,
-              name: profile?.name,
-              image: profile?.image,
-              googleId: profile?.sub,
-            },
+          const dbuser = await users.create({
+            email,
+            name: profile?.name ?? null,
+            image: profile?.image ?? null,
+            googleId: profile?.sub ?? null,
           });
           user.user_id = dbuser.user_id;
         } else {

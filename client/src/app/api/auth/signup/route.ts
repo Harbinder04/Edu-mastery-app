@@ -1,4 +1,4 @@
-import prisma from "@db/src/db.ts";
+import { db } from "@db/src/prisma/db.ts";
 import bcrypt from 'bcryptjs';
 import { NextRequest, NextResponse } from "next/server";
 
@@ -12,20 +12,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 });
     }
     // console.log("check point 2")
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const users = db.orm.public.User.select('user_id');
+    const existingUser = await users.where({ email }).first();
     if (existingUser) {
       return NextResponse.json({ message: 'User already exists' }, { status: 400 });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     // console.log("check point 3")
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword,
-      },
-    });
+    const user = await users.create({ name, email, password: hashedPassword });
     
     return NextResponse.json({ message: 'User created successfully', userId: user.user_id}, { status: 201 });
   } catch (error) {

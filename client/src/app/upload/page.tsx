@@ -1,16 +1,12 @@
 "use client";
-import React, { useState, ChangeEvent, useEffect} from "react";
+import React, { useState, ChangeEvent, useEffect, useRef } from "react";
 import axios from "axios";
 import Link from "next/link";
 import { ArrowLeft, CloudUpload, Film } from "lucide-react";
 import { useSession } from 'next-auth/react';
 import { toast } from "sonner";
 import { useRouter } from 'next/navigation';
-
-
-interface FileUploadResponse {
-  uploadId: string;
-}
+import { createVideoUploader, MAX_VIDEO_SIZE, retryable } from './upload-video';
 
 const UploadForm: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -18,7 +14,10 @@ const UploadForm: React.FC = () => {
   const [description, setDescription] = useState<string>("");
   const [author, setAuthor] = useState<string>("");
   const [uploading, setUploading] = useState(false);
-  const session = useSession(); // This is the user object from the session
+  const [completing, setCompleting] = useState(false);
+  const activeUpload = useRef<AbortController | null>(null);
+  const pendingCompletion = useRef<{ file: File; owner: string; uploadId: string } | null>(null);
+  const session = useSession();
   const router = useRouter();
   useEffect(() => {
     if (session.status === "unauthenticated") {
@@ -35,95 +34,61 @@ const UploadForm: React.FC = () => {
   };
 
   const handleUpload = async (): Promise<void> => {
-    if (uploading) return;
-    if (!title || !author) {
-      toast.error("Enter a lesson title and author name.");
+    if (activeUpload.current) return;
+    const owner = session.data?.user.user_id;
+    if (!owner) {
+      toast.error('Sign in to upload a video.');
+      return;
+    }
+    if (!title.trim() || !author.trim()) {
+      toast.error('Enter a lesson title and author name.');
+      return;
+    }
+    if (!selectedFile?.size || selectedFile.size > MAX_VIDEO_SIZE) {
+      toast.error('Choose a non-empty video of at most 5 GiB.');
       return;
     }
 
-    if (!selectedFile) {
-      // Add toast notification
-      toast.message("Please select a file to upload.", {position: "top-right", duration: 5000} );
-      return;
-    }
-
+    const controller = new AbortController();
+    activeUpload.current = controller;
     setUploading(true);
-    const toastUploading = toast.loading("Uploading lesson…", { position: "top-right" });
+    const toastUploading = toast.loading('Uploading lesson…', { position: 'top-right' });
+    const uploader = createVideoUploader();
+    let uploadId: string | undefined;
+    let completionStarted = false;
     try {
-      ////////////////////////////////////////////////////
-      const formData = new FormData();
-      formData.append("filename", selectedFile.name);
-      const initializeRes = await axios.post<FileUploadResponse>(
-        "http://localhost:8080/api/upload/initialize",
-        formData,
-        {
-          headers: {
-            "Content-Type": "multipart/form-data",
-          },
-        }
-      );
-      const { uploadId }: { uploadId: string } = initializeRes.data;
-      console.log("Upload id is ", uploadId);
-
-      ////////////////////////////////////////////////////
-
-      const chunkSize = 5 * 1024 * 1024; // 5 MB chunks
-      const totalChunks = Math.ceil(selectedFile.size / chunkSize);
-
-      let start = 0;
-      const uploadPromises: Promise<any>[] = [];
-
-      for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
-        const chunk = selectedFile.slice(start, start + chunkSize);
-        start += chunkSize;
-        const chunkFormData = new FormData();
-        chunkFormData.append("filename", selectedFile.name);
-        chunkFormData.append("chunk", chunk);
-        chunkFormData.append("totalChunks", totalChunks.toString());
-        chunkFormData.append("chunkIndex", chunkIndex.toString());
-        chunkFormData.append("uploadId", uploadId);
-
-        const uploadPromise = axios.post(
-          "http://localhost:8080/api/upload",
-          chunkFormData,
-          {
-            headers: {
-              "Content-Type": "multipart/form-data",
-            },
-          }
-        );
-        uploadPromises.push(uploadPromise);
+      const pending = pendingCompletion.current;
+      if (pending?.file === selectedFile && pending.owner === owner) {
+        uploadId = pending.uploadId;
+      } else {
+        pendingCompletion.current = null;
+        uploadId = await uploader.initialize(selectedFile, controller.signal);
+        await uploader.uploadChunks(selectedFile, uploadId, controller.signal);
       }
-
-      await Promise.all(uploadPromises);
-
-      ////////////////////////////////////////////////////
-
-      const userId = session.data?.user.user_id;
-
-      if (!userId) {
-        throw new Error("User ID is not available in the session.");
-      }
-      const completeRes = await axios.post(
-        "http://localhost:8080/api/upload/complete",
-        {
-          filename: selectedFile.name,
-          totalChunks: totalChunks,
-          uploadId: uploadId,
-          title: title,
-          description: description,
-          author: author,
-          user_id: userId,
-        }
-      );
-      if (completeRes.status === 200) {
-        toast.success("Lesson uploaded", { position: "top-right", duration: 5000 });
-      }
+      controller.signal.throwIfAborted();
+      pendingCompletion.current = { file: selectedFile, owner, uploadId };
+      completionStarted = true;
+      setCompleting(true);
+      await uploader.complete(uploadId, { title, description, author });
+      pendingCompletion.current = null;
+      toast.success('Lesson uploaded', { position: 'top-right', duration: 5000 });
     } catch (error) {
-      console.error("Error uploading file:", error);
-      toast.error("The lesson couldn’t be uploaded. Please try again.");
+      if (uploadId && !completionStarted && pendingCompletion.current?.uploadId !== uploadId) {
+        void uploader.abort(uploadId).catch(() => { /* The bucket lifecycle rule is the fallback. */ });
+      }
+      if (controller.signal.aborted && !completionStarted) {
+        toast.info('Upload cancelled.');
+      } else if (completionStarted && retryable(error)) {
+        toast.error('Publishing could not be confirmed. Select Upload lesson to retry without sending the video again.');
+      } else {
+        if (completionStarted) pendingCompletion.current = null;
+        const message: unknown = axios.isAxiosError(error) ? error.response?.data?.message : undefined;
+        toast.error(typeof message === 'string' ? message : 'The lesson couldn’t be uploaded. Please try again.');
+      }
     } finally {
+      activeUpload.current = null;
       toast.dismiss(toastUploading);
+      setCompleting(false);
       setUploading(false);
     }
   };
@@ -139,21 +104,22 @@ const UploadForm: React.FC = () => {
           <form encType="multipart/form-data" className="surface grid gap-5 p-5 sm:p-7" onSubmit={event => { event.preventDefault(); void handleUpload(); }} aria-busy={uploading}>
             <label className="field" htmlFor="title">
               Lesson title
-              <input className="input" id="title" name="title" placeholder="e.g. Building your first API" value={title} onChange={event => setTitle(event.target.value)} required />
+              <input className="input" id="title" name="title" maxLength={200} placeholder="e.g. Building your first API" value={title} onChange={event => setTitle(event.target.value)} required />
             </label>
             <label className="field" htmlFor="author">
               Author name
-              <input className="input" id="author" name="author" placeholder="Name shown on the lesson" value={author} onChange={event => setAuthor(event.target.value)} required />
+              <input className="input" id="author" name="author" maxLength={200} placeholder="Name shown on the lesson" value={author} onChange={event => setAuthor(event.target.value)} required />
             </label>
             <label className="field" htmlFor="description">
               <span>Description <span className="font-normal text-muted">(optional)</span></span>
-              <textarea className="input min-h-24 resize-y" id="description" name="description" placeholder="What will learners be able to do after watching?" value={description} onChange={event => setDescription(event.target.value)} />
+              <textarea className="input min-h-24 resize-y" id="description" name="description" maxLength={5000} placeholder="What will learners be able to do after watching?" value={description} onChange={event => setDescription(event.target.value)} />
             </label>
             <div className="grid gap-3 rounded-xl border border-dashed border-brand/35 bg-blush/40 p-4">
               <label className="flex items-center gap-3 text-sm font-bold" htmlFor="file"><span className="icon-tile"><Film size={20} aria-hidden="true" /></span> Lesson video</label>
-              <input className="input text-sm file:mr-3 file:rounded-md file:bg-blush file:px-2.5 file:py-1 file:font-semibold file:text-brand" id="file" name="file" type="file" onChange={handleFileChange} required />
+              <input className="input text-sm file:mr-3 file:rounded-md file:bg-blush file:px-2.5 file:py-1 file:font-semibold file:text-brand" id="file" name="file" type="file" accept=".mp4,.m4v,.mov,.webm,.ogv,.mkv,.avi,.mpeg,.mpg,.3gp" onChange={handleFileChange} required />
             </div>
-            <button type="submit" className="button button-brand" disabled={uploading}><CloudUpload size={18} aria-hidden="true" /> {uploading ? "Uploading…" : "Upload lesson"}</button>
+            <button type="submit" className="button button-brand" disabled={uploading}><CloudUpload size={18} aria-hidden="true" /> {completing ? 'Publishing…' : uploading ? 'Uploading…' : 'Upload lesson'}</button>
+            {uploading && !completing && <button type="button" className="text-link" onClick={() => activeUpload.current?.abort()}>Cancel upload</button>}
           </form>
           <aside className="rounded-2xl bg-blush p-5 sm:p-6">
             <p className="eyebrow mb-3 text-brand">BEFORE YOU PUBLISH</p>
